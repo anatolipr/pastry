@@ -32,6 +32,8 @@ export interface PastryAPI {
   onWindowShown: (callback: () => void) => () => void;
   notifyHistoryFull: (historySize: number) => void;
   onHistoryFullData: (callback: (payload: { historySize: number }) => void) => () => void;
+  requestClearHistory: () => void;
+  onClearHistoryRequest: (callback: () => void) => () => void;
   loadActions: () => Promise<import('./shared-types').ActionEntry[]>;
   saveActions: (actions: import('./shared-types').ActionEntry[]) => void;
   runTerminalAction: (payload: { command: string; workingDirectory: string }) => void;

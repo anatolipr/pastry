@@ -940,13 +940,24 @@ const HISTORY_FULL_HTML = `<!DOCTYPE html>
     transition: background 0.1s; margin-top: 4px;
   }
   #dismiss:hover { background: #6aa0ff; }
+  #buttons { display: flex; gap: 10px; }
+  #clear {
+    -webkit-app-region: no-drag;
+    background: transparent; border: 1px solid #d9534f; border-radius: 6px; color: #ff7b77;
+    cursor: pointer; font-size: 13px; font-weight: 600; padding: 7px 22px;
+    transition: background 0.1s; margin-top: 4px;
+  }
+  #clear:hover { background: rgba(217, 83, 79, 0.15); }
 </style>
 </head><body>
 <div id="titlebar"><span>⚠️</span><span>History Full</span></div>
 <div id="body">
   <div id="message">Your clipboard history is full.</div>
   <div id="sub">The oldest item will be removed each time a new one is added. Increase the history size in Settings to keep more items.</div>
-  <button id="dismiss" onclick="window.close()">Got it</button>
+  <div id="buttons">
+    <button id="clear">Clear history</button>
+    <button id="dismiss" onclick="window.close()">Got it</button>
+  </div>
 </div>
 <script>
   if (window.pastryAPI && window.pastryAPI.onHistoryFullData) {
@@ -955,6 +966,12 @@ const HISTORY_FULL_HTML = `<!DOCTYPE html>
         'Your clipboard history is full (' + data.historySize + ' items).';
     });
   }
+  document.getElementById('clear').addEventListener('click', function() {
+    if (window.pastryAPI && window.pastryAPI.requestClearHistory) {
+      window.pastryAPI.requestClearHistory();
+    }
+    window.close();
+  });
 </script>
 </body></html>`;
 
@@ -983,6 +1000,10 @@ ipcMain.on('history:full', (_event, historySize: number) => {
     win.webContents.send('history-full:data', { historySize });
     win.show();
   });
+});
+
+ipcMain.on('history:clear-request', () => {
+  mainWindow?.webContents.send('history:clear');
 });
 
 ipcMain.handle('shortcut:register', (_event, newShortcut: string) => {

@@ -1,4 +1,4 @@
-import { addToHistory, loadPersistedStore, loadPersistedPlaceholderHistory, themeMode } from './store/clipboard-store';
+import { addToHistory, clearHistory, loadPersistedStore, loadPersistedPlaceholderHistory, themeMode } from './store/clipboard-store';
 import { loadPersistedActions } from './store/actions-store';
 import { loadPersistedUrlScratchpad } from './store/url-scratchpad-store';
 
@@ -58,5 +58,9 @@ if (isActionsPanel) {
   // Start listening for clipboard changes pushed from the main process.
   window.pastryAPI.onClipboardChange((payload) => {
     addToHistory(payload);
+  });
+
+  window.pastryAPI.onClearHistoryRequest(() => {
+    clearHistory();
   });
 }

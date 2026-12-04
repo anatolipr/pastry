@@ -120,6 +120,16 @@ const api: PastryAPI = {
     return () => ipcRenderer.removeListener('history-full:data', handler);
   },
 
+  requestClearHistory(): void {
+    ipcRenderer.send('history:clear-request');
+  },
+
+  onClearHistoryRequest(callback) {
+    const handler = () => callback();
+    ipcRenderer.on('history:clear', handler);
+    return () => ipcRenderer.removeListener('history:clear', handler);
+  },
+
   onReminderSnoozed(callback) {
     const handler = (_event: Electron.IpcRendererEvent, payload: { pinId: string; reminderAt: number }) =>
       callback(payload);
