@@ -25,7 +25,7 @@ This downloads the latest release for your Mac's architecture, verifies its chec
 
 ## Installing a release build
 
-If you've been given access to this repository, you can download a pre-built app from the [Releases](../../releases) page — no Node.js or terminal needed.
+You can download a pre-built app from the [Releases](../../releases) page — no Node.js or terminal needed.
 
 1. Go to **Releases** (right sidebar on the repo page) and download the latest `.zip`
 2. Extract the zip and drag `pastry.app` to your `/Applications` folder
@@ -36,8 +36,6 @@ If you've been given access to this repository, you can download a pre-built app
 4. Grant **Accessibility access** when prompted (required for the Paste action):
    - Go to **System Settings → Privacy & Security → Accessibility**
    - Enable **pastry**
-
-> **Note:** This repository is private. Only people added as collaborators can access the Releases page. If you can't reach the download link, ask to be added as a collaborator on GitHub.
 
 ## Publishing a new release
 
@@ -50,7 +48,7 @@ git push origin v1.0.1
 
 The action will build the app, sign it ad-hoc, and upload the `.zip` to the [Releases](../../releases) page. The tag name becomes the release name, so use [semantic versioning](https://semver.org) (e.g. `v1.0.0`, `v1.1.0`, `v1.2.3`).
 
-To share the release with someone, add them as a collaborator on GitHub (**Settings → Collaborators → Add people**) and send them the Releases page link. They'll need a free GitHub account.
+To share a release, send people the Releases page link or tell them to run `npx pastry-clipboard`.
 
 ## Requirements
 
