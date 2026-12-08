@@ -1,6 +1,6 @@
 {
   "name": "pastry-clipboard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Install, update and open Pastry, a macOS menu-bar clipboard manager with pins, actions, spaces and MCP tools",
   "bin": {
     "pastry-clipboard": "bin/pastry.mjs",
