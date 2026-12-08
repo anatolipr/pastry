@@ -22,6 +22,12 @@ import './reminder-dialog';
 import './paste-group-dialog';
 import './history-edit-dialog';
 import './placeholder-dialog';
+import './space-switcher';
+import './spaces-dialog';
+import './import-dialog';
+import {
+  currentSpace, detectedShareUrl, handleSpaceShortcut, importUrl, isSpacesDialogOpen, spaceToast,
+} from '../store/spaces-store';
 
 @customElement('pastry-app')
 export class PastryApp extends LitElement {
@@ -149,6 +155,27 @@ export class PastryApp extends LitElement {
       flex-shrink: 0;
       letter-spacing: 0.02em;
     }
+    .space-bar {
+      -webkit-app-region: no-drag;
+      margin-left: 10px;
+    }
+    .share-chip {
+      display: flex; align-items: center; gap: 8px;
+      margin: 6px 12px 0; padding: 5px 10px; border-radius: 6px;
+      background: var(--accent-history-bg); border: 1px solid var(--border-focus);
+      font-size: 12px; color: var(--text-primary);
+    }
+    .share-chip button {
+      background: transparent; border: 1px solid var(--border-input-strong); border-radius: 5px;
+      color: var(--text-primary); cursor: pointer; font-size: 11px; padding: 2px 8px;
+    }
+    .share-chip .x { border: none; margin-left: auto; color: var(--text-muted); }
+    .space-toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: var(--bg-dialog); border: 1px solid var(--border-dialog); border-radius: 8px;
+      padding: 8px 18px; font-size: 12px; color: var(--text-primary);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.4); z-index: 400; max-width: 80%; text-align: center;
+    }
     .seq-paste-toast {
       position: fixed;
       bottom: 16px;
@@ -196,6 +223,7 @@ export class PastryApp extends LitElement {
   };
 
   private _onKeyDown = (e: KeyboardEvent): void => {
+    if (handleSpaceShortcut(e)) return;
     // Cmd+N: open new pin dialog (works even if another dialog is open, skip if already open)
     if ((e.metaKey || e.ctrlKey) && e.key === 'n' && !isNewPinOpen.get()) {
       e.preventDefault();
@@ -225,7 +253,7 @@ if (seqShortcut && isExportMode.get() && this._matchesShortcut(e, seqShortcut)) 
     }
 
     // Don't intercept when a dialog is open or user is editing pinned item text.
-    if (isPinDialogOpen.get() || isUnpinDialogOpen.get() || isEditDialogOpen.get() || isHistoryEditDialogOpen.get() || isDeleteDialogOpen.get() || isSettingsOpen.get() || isNewPinOpen.get() || isReminderDialogOpen.get() || isPasteGroupDialogOpen.get() || isPlaceholderDialogOpen.get()) return;
+    if (isPinDialogOpen.get() || isUnpinDialogOpen.get() || isEditDialogOpen.get() || isHistoryEditDialogOpen.get() || isDeleteDialogOpen.get() || isSettingsOpen.get() || isNewPinOpen.get() || isReminderDialogOpen.get() || isPasteGroupDialogOpen.get() || isPlaceholderDialogOpen.get() || isSpacesDialogOpen.get() || importUrl.get()) return;
 
     // If search is not focused and user types an alphanumeric character (no modifiers),
     // focus the search input and let the keystroke land in it naturally.
@@ -357,10 +385,18 @@ if (seqShortcut && isExportMode.get() && this._matchesShortcut(e, seqShortcut)) 
 
   render() {
     return html`
-      <div class="titlebar">
+      <div class="titlebar" style=${currentSpace.get() ? `box-shadow: inset 0 2px 0 ${currentSpace.get()!.color}` : ''}>
         <span class="titlebar-text">Pastry</span>
+        <space-switcher class="space-bar" manage></space-switcher>
         <button class="settings-btn" title="Settings" @click=${() => isSettingsOpen.set(true)}>⚙</button>
       </div>
+      ${detectedShareUrl.get() ? html`
+        <div class="share-chip">
+          <span>Shared Pastry link copied</span>
+          <button @click=${() => { importUrl.set(detectedShareUrl.get()); detectedShareUrl.set(null); }}>Preview import</button>
+          <button class="x" title="Dismiss" @click=${() => detectedShareUrl.set(null)}>✕</button>
+        </div>
+      ` : ''}
       <div class="search-bar">
         <div class="search-input-wrap">
           <input
@@ -405,6 +441,9 @@ if (seqShortcut && isExportMode.get() && this._matchesShortcut(e, seqShortcut)) 
       ${isPasteGroupDialogOpen.get() ? html`<paste-group-dialog></paste-group-dialog>` : ''}
       ${isPlaceholderDialogOpen.get() ? html`<placeholder-dialog></placeholder-dialog>` : ''}
       ${isSettingsOpen.get() ? html`<settings-dialog></settings-dialog>` : ''}
+      ${isSpacesDialogOpen.get() ? html`<spaces-dialog></spaces-dialog>` : ''}
+      ${importUrl.get() ? html`<import-dialog></import-dialog>` : ''}
+      ${spaceToast.get() ? html`<div class="space-toast">${spaceToast.get()}</div>` : ''}
       ${this._seqPasteDoneToast ? html`<div class="seq-paste-toast">No more items selected</div>` : ''}
     `;
   }

@@ -68,6 +68,14 @@ function persist(): void {
   }, 150);
 }
 
+/** Writes a pending debounced save now (before a space switch reloads the window). */
+export function flushActions(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  window.pastryAPI.saveActions(actions.get());
+}
+
 export async function loadPersistedActions(): Promise<void> {
   const loaded = await window.pastryAPI.loadActions();
   if (loaded) actions.set(loaded);

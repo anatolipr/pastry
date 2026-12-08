@@ -4,8 +4,11 @@ import { SignalWatcher } from 'avosignals';
 import {
   filteredActions, actionsSearchQuery, activeActionIndex, activeAction,
   isNewActionPickerOpen, editActionTarget, newActionKind,
-  deleteActionTarget, isDeleteActionDialogOpen, recordActionUsed, duplicateAction,
+  deleteActionTarget, isDeleteActionDialogOpen, recordActionUsed, duplicateAction, updateAction, deleteAction,
 } from '../store/actions-store';
+import { currentSpace, handleSpaceShortcut, spaceToast } from '../store/spaces-store';
+import { shareEntries, transferEntries } from './share-helpers';
+import './space-switcher';
 import { hasPlaceholders, applyPlaceholders, openPlaceholderFill } from '../store/clipboard-store';
 import { isUrlScratchpadOpen, pasteUrlScratch } from '../store/url-scratchpad-store';
 import type { ActionEntry } from '../shared-types';
@@ -68,6 +71,13 @@ export class ActionsApp extends LitElement {
     }
     .new-row:hover { background: var(--bg-hover); }
     .hint { font-size: 10px; color: var(--text-hint); padding: 3px 12px 5px; flex-shrink: 0; }
+    .space-bar { -webkit-app-region: no-drag; margin-left: 10px; }
+    .space-toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: var(--bg-dialog); border: 1px solid var(--border-dialog); border-radius: 8px;
+      padding: 8px 18px; font-size: 12px; color: var(--text-primary);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.4); z-index: 400; max-width: 80%; text-align: center;
+    }
   `;
 
   private _unsub?: () => void;
@@ -119,7 +129,33 @@ export class ActionsApp extends LitElement {
     this._pasteFeedbackTimer = setTimeout(() => { this._pasteFeedback = null; }, 1400);
   }
 
-  private _runAction(entry: ActionEntry): void {
+  /** Imported terminal/form actions run code or type into apps: confirm the first run. */
+  private async _confirmImported(entry: ActionEntry): Promise<boolean> {
+    if (!entry.source || entry.runConfirmed || (entry.kind !== 'terminal' && entry.kind !== 'form')) return true;
+    const detail = entry.kind === 'terminal'
+      ? `${entry.workingDirectory ? `cd ${entry.workingDirectory}\n` : ''}${entry.command ?? ''}`
+      : `${entry.url ?? ''}\n${(entry.steps ?? []).map((st, i) => `${i + 1}. ${st.value} → ${st.then}`).join('\n')}`;
+    const ok = await window.pastryAPI.confirm({
+      message: `Run imported action "${entry.name}"?`,
+      detail: `This action came from a shared link (${entry.source.url}). It will ${entry.kind === 'terminal' ? 'run this command in Terminal' : 'type these values'}:\n\n${detail}`,
+      ok: 'Run',
+    });
+    if (ok) updateAction(entry.id, { runConfirmed: true });
+    return ok;
+  }
+
+  private async _onItemMenu(entry: ActionEntry): Promise<void> {
+    const choice = await window.pastryAPI.showItemMenu({ kind: 'action' });
+    if (!choice) return;
+    if (choice.cmd === 'edit') editActionTarget.set(entry);
+    else if (choice.cmd === 'share') await shareEntries([], [entry]);
+    else if ((choice.cmd === 'copy' || choice.cmd === 'move') && await transferEntries('action', [entry], choice.spaceId, choice.cmd === 'move') && choice.cmd === 'move') {
+      deleteAction(entry.id);
+    }
+  }
+
+  private async _runAction(entry: ActionEntry): Promise<void> {
+    if (!(await this._confirmImported(entry))) return;
     if (hasPlaceholders(this._placeholderScanText(entry))) {
       openPlaceholderFill(this._placeholderScanText(entry), (values) => {
         this._dispatchRun(this._applyPlaceholdersToEntry(entry, values));
@@ -174,6 +210,7 @@ export class ActionsApp extends LitElement {
   }
 
   private _onKeyDown = (e: KeyboardEvent): void => {
+    if (handleSpaceShortcut(e)) return;
     if (isNewActionPickerOpen.get() || newActionKind.get() || editActionTarget.get() || isDeleteActionDialogOpen.get() || isUrlScratchpadOpen.get()) return;
 
     if (e.key === 'ArrowDown') {
@@ -188,7 +225,7 @@ export class ActionsApp extends LitElement {
       this._scrollActiveIntoView();
     } else if (e.key === 'Enter') {
       const entry = activeAction.get();
-      if (entry) { e.preventDefault(); this._runAction(entry); }
+      if (entry) { e.preventDefault(); void this._runAction(entry); }
     } else if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace') {
       // Don't hijack Cmd/Ctrl+Backspace's native "delete line/word" behavior while typing a search.
       const searchFocused = this.shadowRoot?.activeElement === this._searchInput;
@@ -241,7 +278,10 @@ export class ActionsApp extends LitElement {
     const list = filteredActions.get();
     const activeIdx = activeActionIndex.get();
     return html`
-      <div class="titlebar"><span class="titlebar-text">Pastry Actions</span></div>
+      <div class="titlebar" style=${currentSpace.get() ? `box-shadow: inset 0 2px 0 ${currentSpace.get()!.color}` : ''}>
+        <span class="titlebar-text">Pastry Actions</span>
+        <space-switcher class="space-bar"></space-switcher>
+      </div>
       <div class="search-bar">
         <input
           id="actions-search-input" type="text" placeholder="Search actions…"
@@ -265,8 +305,8 @@ export class ActionsApp extends LitElement {
           <action-item
             .entry=${entry}
             .active=${i === activeIdx}
-            @click=${() => this._runAction(entry)}
-            @contextmenu=${(e: Event) => { e.preventDefault(); editActionTarget.set(entry); }}
+            @click=${() => { void this._runAction(entry); }}
+            @contextmenu=${(e: Event) => { e.preventDefault(); void this._onItemMenu(entry); }}
             @edit-action=${() => editActionTarget.set(entry)}
             @delete-action=${() => deleteActionTarget.set(entry)}
             @duplicate-action=${() => duplicateAction(entry.id)}
@@ -282,6 +322,7 @@ export class ActionsApp extends LitElement {
       <url-list-dialog></url-list-dialog>
       ${isDeleteActionDialogOpen.get() ? html`<delete-action-dialog></delete-action-dialog>` : ''}
       <placeholder-dialog></placeholder-dialog>
+      ${spaceToast.get() ? html`<div class="space-toast">${spaceToast.get()}</div>` : ''}
     `;
   }
 }

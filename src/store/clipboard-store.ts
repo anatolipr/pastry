@@ -840,6 +840,30 @@ export function persistStore(): void {
   }, 400);
 }
 
+/** Writes any pending debounced save now (before a space switch reloads the window). */
+export function flushPersistStore(): void {
+  if (!_persistTimeout) return;
+  clearTimeout(_persistTimeout);
+  _persistTimeout = null;
+  window.pastryAPI.saveStore({
+    history: clipboardHistory.get(),
+    pinned: pinnedItems.get(),
+    historySize: historySize.get(),
+    maxImageSizeMb: maxImageSizeMb.get(),
+    shortcut: shortcut.get(),
+    actionsShortcut: actionsShortcut.get(),
+    doubleTapActionsEnabled: doubleTapActionsEnabled.get(),
+    sequentialPasteShortcut: sequentialPasteShortcut.get(),
+    themeMode: themeMode.get(),
+  });
+}
+
+/** Re-reads pins after they changed outside this window (sync, import, MCP, copy-to-space). */
+export async function reloadPinned(): Promise<void> {
+  const data = await window.pastryAPI.loadStore();
+  if (data && Array.isArray(data.pinned)) pinnedItems.set(data.pinned);
+}
+
 /** Load persisted state from main process and hydrate signals. */
 export async function loadPersistedStore(): Promise<void> {
   const data = await window.pastryAPI.loadStore();

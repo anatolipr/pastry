@@ -17,6 +17,13 @@ function persist(): void {
   }, 150);
 }
 
+export function flushUrlScratchpad(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  window.pastryAPI.saveUrlScratchpad(urlScratchpadItems.get());
+}
+
 export async function loadPersistedUrlScratchpad(): Promise<void> {
   const loaded = await window.pastryAPI.loadUrlScratchpad();
   if (loaded) urlScratchpadItems.set(loaded);

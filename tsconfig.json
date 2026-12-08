@@ -8,6 +8,9 @@
     "noImplicitAny": true,
     "sourceMap": true,
     "baseUrl": ".",
+    "paths": {
+      "js-bridge-mcp/client": ["node_modules/js-bridge-mcp/dist/client/sdk.d.ts"]
+    },
     "outDir": "dist",
     "moduleResolution": "node",
     "resolveJsonModule": true,

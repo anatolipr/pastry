@@ -1,11 +1,24 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Tray } from 'electron';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { exec, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import started from 'electron-squirrel-startup';
 import { GLOBAL_SHORTCUT, ACTIONS_SHORTCUT, POLL_INTERVAL_MS, DOUBLE_TAP_WINDOW_MS, DOUBLE_TAP_MAX_HOLD_MS } from './constants';
-import type { FormStep } from './shared-types';
+import type { ActionEntry, ClipboardEntry, FormStep, PinnedEntry, Space, SpaceRoute, SyncStatus, UrlListItem } from './shared-types';
+import {
+  activeSpace, appendHistoryToSpace, bumpVersion, deleteSpaceFiles, getRegistry, getSpace, getVersion, newSpaceId,
+  readSettings, readSpaceData, saveRegistry, SETTINGS_KEYS, SPACE_COLORS, writeSettings, writeSpaceData,
+  type DataPart, type SpaceData,
+} from './main/spaces';
+import {
+  listAccounts, login as ffLogin, logout as ffLogout, removeAccount, request as ffRequest,
+} from './main/folderfoo';
+import { getStatus as getSyncStatus, resetSyncState, scheduleAll, scheduleSync, setSyncHooks, syncNow } from './main/sync';
+import {
+  checkShare, importItems, listSharedLinks, parseShareUrl, previewImport, revokeSharedLink, setSharingHooks, shareItems,
+} from './main/sharing';
 import type * as UiohookNapi from 'uiohook-napi';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -145,8 +158,17 @@ const createWindow = () => {
 
   // Hide window when it loses focus so it feels like a palette.
   mainWindow.on('blur', () => {
-    if (openPreviewCount > 0) return;
+    if (openPreviewCount > 0 || suppressBlurHide > 0) return;
     mainWindow?.hide();
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    mainWindowReady = true;
+    if (pendingImportUrl) {
+      const url = pendingImportUrl;
+      pendingImportUrl = null;
+      openImport(url);
+    }
   });
 };
 
@@ -177,6 +199,7 @@ const createActionsWindow = () => {
   }
 
   actionsWindow.on('blur', () => {
+    if (suppressBlurHide > 0) return;
     actionsWindow?.hide();
   });
 };
@@ -245,119 +268,365 @@ ipcMain.on('clipboard:write-image', (_event, dataUrl: string) => {
 });
 
 // ---------------------------------------------------------------------------
-// Persistence
+// Persistence — per space (see main/spaces.ts). Every save carries the space
+// it was loaded from, so a save that arrives after a space switch still
+// lands where it belongs. Pins and actions also carry the version they were
+// loaded at: a save older than the latest outside change (sync, import, MCP)
+// is stale, so that part is dropped and the window is told to reload it.
 // ---------------------------------------------------------------------------
 
-function getStorePath(): string {
-  return path.join(app.getPath('userData'), 'pastry-store.json');
+function allWindows(): BrowserWindow[] {
+  return [mainWindow, actionsWindow].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
+}
+
+function broadcast(channel: string, payload: unknown): void {
+  for (const w of allWindows()) w.webContents.send(channel, payload);
+}
+
+function notifyDataChanged(spaceId: string, part: DataPart, version: number): void {
+  broadcast('data:changed', { spaceId, part, version });
 }
 
 ipcMain.handle('store:load', () => {
-  try {
-    const raw = fs.readFileSync(getStorePath(), 'utf-8');
-    const data = JSON.parse(raw);
-    if (typeof data?.maxImageSizeMb === 'number' && data.maxImageSizeMb > 0) {
-      imageSizeLimitBytes = data.maxImageSizeMb * 1024 * 1024;
-    }
-    return data;
-  } catch {
-    return null;
+  const settings = readSettings();
+  if (typeof settings.maxImageSizeMb === 'number' && settings.maxImageSizeMb > 0) {
+    imageSizeLimitBytes = settings.maxImageSizeMb * 1024 * 1024;
   }
+  const spaceId = activeSpace().id;
+  const data = readSpaceData(spaceId);
+  return {
+    data: { ...settings, history: data.history, pinned: data.pinned },
+    spaceId,
+    version: getVersion(spaceId, 'pinned'),
+  };
 });
 
-ipcMain.on('store:save', (_event, data: unknown) => {
+ipcMain.on('store:save', (event, msg: { data: Record<string, unknown>; spaceId: string; version: number }) => {
   try {
-    // Preserve keys this handler doesn't know about (owned by actions:save /
-    // placeholder-history:save / urlScratchpad:save) when the clipboard/pins store
-    // writes the file.
-    let existing: { actions?: unknown; placeholderHistory?: unknown; urlScratchpad?: unknown } = {};
-    try {
-      existing = JSON.parse(fs.readFileSync(getStorePath(), 'utf-8'));
-    } catch {
-      existing = {};
+    const settingsPatch: Record<string, unknown> = {};
+    for (const key of SETTINGS_KEYS) {
+      if (msg.data[key] !== undefined) settingsPatch[key] = msg.data[key];
     }
-    const merged = {
-      ...(data as object),
-      ...(existing.actions !== undefined ? { actions: existing.actions } : {}),
-      ...(existing.placeholderHistory !== undefined ? { placeholderHistory: existing.placeholderHistory } : {}),
-      ...(existing.urlScratchpad !== undefined ? { urlScratchpad: existing.urlScratchpad } : {}),
-    };
-    fs.writeFileSync(getStorePath(), JSON.stringify(merged), 'utf-8');
+    writeSettings(settingsPatch);
+    if (!getSpace(msg.spaceId)) return;
+    const patch: Partial<SpaceData> = { history: msg.data.history as ClipboardEntry[] };
+    if (msg.version === getVersion(msg.spaceId, 'pinned')) {
+      patch.pinned = msg.data.pinned as PinnedEntry[];
+    } else {
+      event.sender.send('data:changed', { spaceId: msg.spaceId, part: 'pinned', version: getVersion(msg.spaceId, 'pinned') });
+    }
+    // History changes on every copy; only a pin change needs a sync cycle.
+    const pinsChanged = !!patch.pinned && JSON.stringify(patch.pinned) !== JSON.stringify(readSpaceData(msg.spaceId).pinned);
+    writeSpaceData(msg.spaceId, patch);
+    if (pinsChanged) scheduleSync(msg.spaceId);
   } catch (err) {
     console.error('[pastry] store:save failed:', err);
   }
 });
 
 ipcMain.handle('actions:load', () => {
-  try {
-    const raw = fs.readFileSync(getStorePath(), 'utf-8');
-    const data = JSON.parse(raw);
-    return Array.isArray(data?.actions) ? data.actions : [];
-  } catch {
-    return [];
-  }
+  const spaceId = activeSpace().id;
+  return { actions: readSpaceData(spaceId).actions, spaceId, version: getVersion(spaceId, 'actions') };
 });
 
-ipcMain.on('actions:save', (_event, actionsData: unknown) => {
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(fs.readFileSync(getStorePath(), 'utf-8'));
-  } catch {
-    // No store file yet — start fresh.
+ipcMain.on('actions:save', (event, msg: { actions: ActionEntry[]; spaceId: string; version: number }) => {
+  if (!getSpace(msg.spaceId) || !Array.isArray(msg.actions)) return;
+  if (msg.version !== getVersion(msg.spaceId, 'actions')) {
+    event.sender.send('data:changed', { spaceId: msg.spaceId, part: 'actions', version: getVersion(msg.spaceId, 'actions') });
+    return;
   }
   try {
-    fs.writeFileSync(getStorePath(), JSON.stringify({ ...existing, actions: actionsData }), 'utf-8');
+    writeSpaceData(msg.spaceId, { actions: msg.actions });
+    scheduleSync(msg.spaceId);
   } catch (err) {
     console.error('[pastry] actions:save failed:', err);
   }
 });
 
-ipcMain.handle('placeholder-history:load', () => {
+ipcMain.handle('placeholder-history:load', () => readSpaceData(activeSpace().id).placeholderHistory);
+
+ipcMain.on('placeholder-history:save', (_event, msg: { history: Record<string, string[]>; spaceId: string }) => {
+  if (getSpace(msg.spaceId)) writeSpaceData(msg.spaceId, { placeholderHistory: msg.history });
+});
+
+ipcMain.handle('url-scratchpad:load', () => readSpaceData(activeSpace().id).urlScratchpad);
+
+ipcMain.on('url-scratchpad:save', (_event, msg: { items: UrlListItem[]; spaceId: string }) => {
+  if (getSpace(msg.spaceId)) writeSpaceData(msg.spaceId, { urlScratchpad: msg.items });
+});
+
+// ---------------------------------------------------------------------------
+// Spaces
+// ---------------------------------------------------------------------------
+
+function updateTrayForSpace(): void {
+  if (!tray) return;
+  const reg = getRegistry();
+  const space = activeSpace();
+  tray.setToolTip(`Pastry — ${space.name}`);
+  // Show the space name next to the icon once there is more than one space.
+  tray.setTitle(reg.spaces.length > 1 ? space.name : '');
+}
+
+ipcMain.handle('spaces:get', () => getRegistry());
+
+let switching = false;
+async function switchSpace(id: string): Promise<void> {
+  const reg = getRegistry();
+  if (switching || id === reg.activeSpaceId || !reg.spaces.some((s) => s.id === id)) return;
+  switching = true;
   try {
-    const raw = fs.readFileSync(getStorePath(), 'utf-8');
-    const data = JSON.parse(raw);
-    return data?.placeholderHistory && typeof data.placeholderHistory === 'object' ? data.placeholderHistory : {};
-  } catch {
-    return {};
+    // Let both windows write their pending (debounced) saves first.
+    broadcast('space:flush', null);
+    await new Promise((r) => setTimeout(r, 250));
+    saveRegistry({ ...reg, activeSpaceId: id });
+    updateTrayForSpace();
+    for (const w of allWindows()) w.webContents.reload();
+    scheduleSync(id, 500);
+  } finally {
+    switching = false;
+  }
+}
+
+ipcMain.handle('spaces:switch', (_event, id: string) => switchSpace(id));
+
+ipcMain.handle('spaces:upsert', (_event, input: Partial<Space> & { name: string }) => {
+  const reg = getRegistry();
+  const existing = input.id ? reg.spaces.find((s) => s.id === input.id) : undefined;
+  const space: Space = {
+    id: existing?.id ?? newSpaceId(input.name),
+    name: input.name.trim() || existing?.name || 'Space',
+    color: input.color ?? existing?.color ?? SPACE_COLORS[reg.spaces.length % SPACE_COLORS.length],
+    sync: input.sync ?? existing?.sync ?? { mode: 'local' },
+    mcp: input.mcp ?? existing?.mcp ?? true,
+  };
+  if (existing && JSON.stringify(existing.sync) !== JSON.stringify(space.sync)) resetSyncState(space.id);
+  const spaces = existing ? reg.spaces.map((s) => (s.id === space.id ? space : s)) : [...reg.spaces, space];
+  saveRegistry({ ...reg, spaces });
+  updateTrayForSpace();
+  broadcast('spaces:changed', getRegistry());
+  scheduleSync(space.id, 500);
+  return space;
+});
+
+ipcMain.handle('spaces:delete', (_event, id: string) => {
+  const reg = getRegistry();
+  if (id === reg.activeSpaceId) throw new Error('Switch to another space before deleting this one');
+  if (reg.spaces.length <= 1) throw new Error('At least one space is required');
+  saveRegistry({ ...reg, spaces: reg.spaces.filter((s) => s.id !== id), routes: reg.routes.filter((r) => r.spaceId !== id) });
+  deleteSpaceFiles(id);
+  updateTrayForSpace();
+  broadcast('spaces:changed', getRegistry());
+});
+
+ipcMain.handle('spaces:set-routes', (_event, routes: SpaceRoute[]) => {
+  const reg = getRegistry();
+  const valid = routes.filter((r) => r.app.trim() && reg.spaces.some((s) => s.id === r.spaceId))
+    .map((r) => ({ app: r.app.trim(), spaceId: r.spaceId }));
+  saveRegistry({ ...reg, routes: valid });
+  broadcast('spaces:changed', getRegistry());
+});
+
+/** Copies pins or actions into another space with new ids. */
+ipcMain.handle('space:transfer', (_event, msg: { kind: 'pin' | 'action'; entries: Array<PinnedEntry | ActionEntry>; targetSpaceId: string }) => {
+  if (!getSpace(msg.targetSpaceId)) throw new Error('Unknown space');
+  const data = readSpaceData(msg.targetSpaceId);
+  const copies = msg.entries.map((e) => ({ ...e, id: crypto.randomUUID() }));
+  if (msg.kind === 'pin') {
+    writeSpaceData(msg.targetSpaceId, { pinned: [...(copies as PinnedEntry[]).map((p) => ({ ...p, reminderAt: undefined })), ...data.pinned] });
+    notifyDataChanged(msg.targetSpaceId, 'pinned', bumpVersion(msg.targetSpaceId, 'pinned'));
+  } else {
+    writeSpaceData(msg.targetSpaceId, { actions: [...(copies as ActionEntry[]), ...data.actions] });
+    notifyDataChanged(msg.targetSpaceId, 'actions', bumpVersion(msg.targetSpaceId, 'actions'));
+  }
+  scheduleSync(msg.targetSpaceId);
+  return copies.length;
+});
+
+// ---------------------------------------------------------------------------
+// folderfoo accounts + sync
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('accounts:list', () => listAccounts());
+
+ipcMain.handle('accounts:login', async (_event, msg: { host: string; username: string; password: string }) => {
+  const info = await ffLogin(msg.host, msg.username, msg.password);
+  scheduleAll(500);
+  return info;
+});
+
+ipcMain.handle('accounts:logout', (_event, id: string) => ffLogout(id));
+
+ipcMain.handle('accounts:remove', (_event, id: string) => {
+  const used = getRegistry().spaces.filter((s) => s.sync.mode !== 'local' && s.sync.accountId === id);
+  if (used.length > 0) throw new Error(`Used by space ${used.map((s) => `"${s.name}"`).join(', ')} - change its sync first`);
+  removeAccount(id);
+});
+
+ipcMain.handle('accounts:teams', async (_event, id: string) => {
+  const res = await ffRequest<{ teams?: Array<{ slug: string; name?: string; role?: string }> } | Array<{ slug: string; name?: string; role?: string }>>(id, '/teams');
+  return Array.isArray(res) ? res : (res?.teams ?? []);
+});
+
+ipcMain.handle('sync:status', () => {
+  const out: Record<string, SyncStatus> = {};
+  for (const s of getRegistry().spaces) out[s.id] = getSyncStatus(s.id);
+  return out;
+});
+
+ipcMain.handle('sync:now', (_event, spaceId: string) => syncNow(spaceId));
+
+// ---------------------------------------------------------------------------
+// Sharing + import
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('share:check', (_event, items: { pins: PinnedEntry[]; actions: ActionEntry[] }) => checkShare(items));
+
+ipcMain.handle('share:create', async (_event, msg: { spaceId: string; pins: PinnedEntry[]; actions: ActionEntry[] }) => {
+  const link = await shareItems(msg.spaceId, msg);
+  lastClipboardText = link.url;
+  lastImageSignature = '';
+  clipboard.writeText(link.url);
+  return link;
+});
+
+ipcMain.handle('share:list', () => listSharedLinks());
+ipcMain.handle('share:revoke', (_event, id: string) => revokeSharedLink(id));
+
+ipcMain.handle('import:preview', (_event, msg: { url: string; spaceId: string }) => previewImport(msg.url, msg.spaceId));
+ipcMain.handle('import:run', async (_event, msg: { url: string; spaceId: string; keys: string[]; replaceKeys: string[] }) => {
+  const n = await importItems(msg.url, msg.spaceId, msg.keys, msg.replaceKeys);
+  scheduleSync(msg.spaceId);
+  return n;
+});
+
+let pendingImportUrl: string | null = null;
+let mainWindowReady = false;
+
+function openImport(url: string): void {
+  if (!mainWindow || !mainWindowReady) {
+    pendingImportUrl = url;
+    return;
+  }
+  mainWindow.show();
+  mainWindow.focus();
+  mainWindow.webContents.send('import:open', { url });
+}
+
+// ---------------------------------------------------------------------------
+// Native item menu + confirm dialogs
+// ---------------------------------------------------------------------------
+
+/** While a native dialog is up, its parent window must not hide on blur. */
+let suppressBlurHide = 0;
+
+ipcMain.handle('dialog:confirm', async (event, msg: { message: string; detail?: string; ok?: string }) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+  suppressBlurHide++;
+  try {
+    const opts = { type: 'question' as const, message: msg.message, detail: msg.detail, buttons: [msg.ok ?? 'OK', 'Cancel'], defaultId: 0, cancelId: 1 };
+    const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    return res.response === 0;
+  } finally {
+    setTimeout(() => { suppressBlurHide--; }, 300);
   }
 });
 
-ipcMain.on('placeholder-history:save', (_event, historyData: unknown) => {
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(fs.readFileSync(getStorePath(), 'utf-8'));
-  } catch {
-    // No store file yet — start fresh.
-  }
-  try {
-    fs.writeFileSync(getStorePath(), JSON.stringify({ ...existing, placeholderHistory: historyData }), 'utf-8');
-  } catch (err) {
-    console.error('[pastry] placeholder-history:save failed:', err);
-  }
-});
+type ItemCommand = { cmd: 'edit' | 'share' } | { cmd: 'copy' | 'move'; spaceId: string };
 
-ipcMain.handle('url-scratchpad:load', () => {
-  try {
-    const raw = fs.readFileSync(getStorePath(), 'utf-8');
-    const data = JSON.parse(raw);
-    return Array.isArray(data?.urlScratchpad) ? data.urlScratchpad : [];
-  } catch {
-    return [];
+ipcMain.handle('menu:item', (event, msg: { kind: 'pin' | 'action' }) => new Promise<ItemCommand | null>((resolve) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) { resolve(null); return; }
+  const reg = getRegistry();
+  const others = reg.spaces.filter((s) => s.id !== reg.activeSpaceId);
+  let chosen: ItemCommand | null = null;
+  const pick = (c: ItemCommand) => () => { chosen = c; resolve(c); };
+  const template: Electron.MenuItemConstructorOptions[] = [];
+  if (msg.kind === 'action') template.push({ label: 'Edit…', click: pick({ cmd: 'edit' }) }, { type: 'separator' });
+  template.push({ label: 'Copy share link', click: pick({ cmd: 'share' }) });
+  if (others.length > 0) {
+    template.push(
+      { type: 'separator' },
+      { label: 'Copy to space', submenu: others.map((s) => ({ label: s.name, click: pick({ cmd: 'copy', spaceId: s.id }) })) },
+      { label: 'Move to space', submenu: others.map((s) => ({ label: s.name, click: pick({ cmd: 'move', spaceId: s.id }) })) },
+    );
   }
-});
+  Menu.buildFromTemplate(template).popup({
+    window: win,
+    // Click handlers can run after the close callback; give them a moment.
+    callback: () => setTimeout(() => { if (!chosen) resolve(null); }, 100),
+  });
+}));
 
-ipcMain.on('url-scratchpad:save', (_event, items: unknown) => {
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(fs.readFileSync(getStorePath(), 'utf-8'));
-  } catch {
-    // No store file yet — start fresh.
+// ---------------------------------------------------------------------------
+// MCP helpers (the bridge runs in the main window; actions live in the
+// Actions window, so creating one goes through here and is pushed to it).
+// ---------------------------------------------------------------------------
+
+function findApp(name: string): string | null {
+  const wanted = name.trim().replace(/\.app$/i, '').toLowerCase();
+  if (!wanted) return null;
+  const dirs = ['/Applications', '/System/Applications', '/Applications/Utilities', path.join(os.homedir(), 'Applications')];
+  let partial: string | null = null;
+  for (const dir of dirs) {
+    let entries: string[] = [];
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.endsWith('.app')) continue;
+      const base = entry.slice(0, -4).toLowerCase();
+      if (base === wanted) return path.join(dir, entry);
+      if (!partial && base.includes(wanted)) partial = path.join(dir, entry);
+    }
   }
-  try {
-    fs.writeFileSync(getStorePath(), JSON.stringify({ ...existing, urlScratchpad: items }), 'utf-8');
-  } catch (err) {
-    console.error('[pastry] url-scratchpad:save failed:', err);
+  return partial;
+}
+
+ipcMain.handle('mcp:actions', () => readSpaceData(activeSpace().id).actions);
+
+ipcMain.handle('mcp:action-create', (_event, input: Partial<ActionEntry> & { app?: string }) => {
+  const kinds = ['terminal', 'url', 'form', 'text', 'app'];
+  if (!input.kind || !kinds.includes(input.kind)) throw new Error(`kind must be one of ${kinds.join(', ')}`);
+  if (!input.name?.trim()) throw new Error('name is required');
+  const entry: ActionEntry = { id: crypto.randomUUID(), name: input.name.trim(), kind: input.kind, createdAt: Date.now() };
+  if (input.tags?.length) entry.tags = input.tags;
+  if (input.paramOptions && typeof input.paramOptions === 'object') entry.paramOptions = input.paramOptions;
+  switch (input.kind) {
+    case 'terminal':
+      if (!input.command?.trim()) throw new Error('command is required for a terminal action');
+      entry.command = input.command;
+      entry.workingDirectory = input.workingDirectory ?? '';
+      break;
+    case 'url':
+      if (!input.url?.trim()) throw new Error('url is required for a url action');
+      entry.url = input.url;
+      break;
+    case 'form':
+      if (!Array.isArray(input.steps) || input.steps.length === 0) throw new Error('steps are required for a form action');
+      entry.url = input.url ?? '';
+      entry.steps = input.steps.map((st) => ({
+        value: String(st.value ?? ''),
+        then: st.then === 'tab' || st.then === 'enter' ? st.then : 'none',
+        ...(st.waitForLoad === false ? { waitForLoad: false } : {}),
+      }));
+      break;
+    case 'text':
+      if (!input.text?.trim()) throw new Error('text is required for a text action');
+      entry.text = input.text;
+      if (input.copyToClipboard) entry.copyToClipboard = true;
+      break;
+    case 'app': {
+      const appPath = input.appPath?.trim() || (input.app ? findApp(input.app) : null);
+      if (!appPath) throw new Error(`No installed app matches "${input.app ?? ''}"`);
+      entry.appPath = appPath;
+      break;
+    }
   }
+  const spaceId = activeSpace().id;
+  const data = readSpaceData(spaceId);
+  writeSpaceData(spaceId, { actions: [entry, ...data.actions] });
+  notifyDataChanged(spaceId, 'actions', bumpVersion(spaceId, 'actions'));
+  scheduleSync(spaceId);
+  return entry;
 });
 
 // ---------------------------------------------------------------------------
@@ -608,6 +877,31 @@ ipcMain.on('clipboard:paste-keep-open', (_event, payload: { text?: string; image
 const DEFAULT_MAX_IMAGE_SIZE_MB = 5;
 let imageSizeLimitBytes = DEFAULT_MAX_IMAGE_SIZE_MB * 1024 * 1024;
 
+function frontmostApp(): Promise<string> {
+  return new Promise((resolve) => {
+    execFile('osascript', ['-e', 'tell application "System Events" to get name of first application process whose frontmost is true'],
+      (err, stdout) => resolve(err ? '' : stdout.trim()));
+  });
+}
+
+/** Sends a captured clipboard item to the active space, or - when an
+ * auto-route rule matches the app it was copied from - to that rule's space. */
+async function routeCapture(payload: { text: string; imageDataUrl?: string; htmlContent?: string }): Promise<void> {
+  const reg = getRegistry();
+  let target = reg.activeSpaceId;
+  if (reg.routes.length > 0) {
+    const appName = (await frontmostApp()).toLowerCase();
+    const rule = reg.routes.find((r) => r.app.toLowerCase() === appName);
+    if (rule && reg.spaces.some((s) => s.id === rule.spaceId)) target = rule.spaceId;
+  }
+  if (target === getRegistry().activeSpaceId) {
+    mainWindow?.webContents.send('clipboard:change', payload);
+    return;
+  }
+  if (!payload.imageDataUrl && !payload.text.trim()) return;
+  appendHistoryToSpace(target, { id: crypto.randomUUID(), timestamp: Date.now(), ...payload });
+}
+
 function startClipboardWatcher(): void {
   let tick = 0;
   setInterval(() => {
@@ -622,7 +916,8 @@ function startClipboardWatcher(): void {
       // Only capture HTML if it actually adds information beyond plain text
       // (i.e. it contains markup tags, not just a plain-text wrapper).
       const htmlContent = html && /<[a-z]/i.test(html) ? html : undefined;
-      mainWindow?.webContents.send('clipboard:change', { text: current, imageDataUrl: undefined, htmlContent });
+      void routeCapture({ text: current, imageDataUrl: undefined, htmlContent });
+      if (parseShareUrl(current)) mainWindow?.webContents.send('share-link:detected', { url: current.trim() });
       return;
     }
 
@@ -643,7 +938,7 @@ function startClipboardWatcher(): void {
     lastImageSignature = sig;
     lastClipboardText = '';
     if (dataUrl.length <= imageSizeLimitBytes) {
-      mainWindow?.webContents.send('clipboard:change', { imageDataUrl: dataUrl, text: '' });
+      void routeCapture({ imageDataUrl: dataUrl, text: '' });
     }
   }, POLL_INTERVAL_MS);
 }
@@ -673,6 +968,7 @@ function toggleWindow(): void {
         mainWindow?.show();
         mainWindow?.focus();
         mainWindow?.webContents.send('window:shown');
+        scheduleSync(activeSpace().id, 0);
         app.show();
       },
     );
@@ -820,7 +1116,9 @@ ipcMain.on('reminder:set', (_event, data: { pinId: string; label: string; remind
   if (existing !== undefined) clearTimeout(existing);
   const delay = data.reminderAt - Date.now();
   if (delay <= 0) return; // already past, skip silently
-  const timer = setTimeout(() => openReminderWindow(data.label, data.pinId), delay);
+  // Reminders keep firing after a space switch, so say which space it is from.
+  const label = getRegistry().spaces.length > 1 ? `${activeSpace().name}: ${data.label}` : data.label;
+  const timer = setTimeout(() => openReminderWindow(label, data.pinId), delay);
   reminderTimers.set(data.pinId, timer);
 });
 
@@ -1323,8 +1621,7 @@ app.on('ready', () => {
   // Read stored shortcut before registering so user's preference is used
   // immediately on startup (same file main uses for store:load).
   try {
-    const raw = fs.readFileSync(getStorePath(), 'utf-8');
-    const data = JSON.parse(raw);
+    const data = readSettings();
     if (typeof data.shortcut === 'string' && data.shortcut) {
       currentShortcut = data.shortcut;
     }
@@ -1350,11 +1647,24 @@ app.on('ready', () => {
   }
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('Pastry');
+  updateTrayForSpace();
   tray.on('click', toggleWindow);
+
+  const onLocalChange = (spaceId: string, part: DataPart, version: number) => notifyDataChanged(spaceId, part, version);
+  setSyncHooks({ onLocalChange, onStatus: (spaceId, status) => broadcast('sync:status', { spaceId, status }) });
+  setSharingHooks({ onLocalChange });
+  scheduleAll(2000);
+  setInterval(() => scheduleAll(0), 5 * 60 * 1000);
 
   app.dock?.setIcon(createDockIcon());
   app.setName('Pastry');
+});
+
+// pastry://import?url=<shared link> opens the import preview.
+app.setAsDefaultProtocolClient('pastry');
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  if (parseShareUrl(url)) openImport(url);
 });
 
 app.on('will-quit', () => {

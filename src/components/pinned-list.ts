@@ -8,9 +8,10 @@ import {
   togglePinExportItem, togglePinExportAll,
   exportCombined, copySelectedCombined,
   importPins, allTags, tagFilter, setTagFilter, setNewPinOpen,
-  openPasteGroupDialog, pasteNextSelected,
+  openPasteGroupDialog, pasteNextSelected, pinnedItems,
 } from '../store/clipboard-store';
 import './pinned-item';
+import { shareEntries } from './share-helpers';
 
 @customElement('pinned-list')
 export class PinnedList extends LitElement {
@@ -214,6 +215,14 @@ export class PinnedList extends LitElement {
     if (ok) cancelExportMode();
   }
 
+  private async _doShare() {
+    const ids = selectedPinExportIds.get();
+    const pins = pinnedItems.get().filter((p) => ids.has(p.id));
+    if (pins.length === 0) return;
+    await shareEntries(pins, []);
+    cancelExportMode();
+  }
+
   private _doCopy() {
     copySelectedCombined();
     cancelExportMode();
@@ -277,6 +286,11 @@ export class PinnedList extends LitElement {
                 ?disabled=${totalSelected === 0}
                 @click=${this._doExport}
               >Export ${totalSelected > 0 ? `(${totalSelected})` : ''}</button>
+              <button class="btn btn-copy"
+                ?disabled=${pinSelected.size === 0}
+                @click=${this._doShare}
+                title="Create a public share link for the selected pins (history items are not shared)"
+              >Share ${pinSelected.size > 0 ? `(${pinSelected.size})` : ''}</button>
             `
           : html`
               <button class="btn-import" @click=${this._doImport}>Import</button>

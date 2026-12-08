@@ -2,7 +2,8 @@ import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { SignalWatcher } from 'avosignals';
 import type { PinnedEntry } from '../shared-types';
-import { setUnpinTarget, setEditTarget, addToHistory, openReminderDialog, hasPlaceholders, openPlaceholderFill, applyPlaceholders, recordPastedAt } from '../store/clipboard-store';
+import { setUnpinTarget, setEditTarget, addToHistory, openReminderDialog, hasPlaceholders, openPlaceholderFill, applyPlaceholders, recordPastedAt, unpinItem } from '../store/clipboard-store';
+import { shareEntries, transferEntries } from './share-helpers';
 
 @customElement('pinned-item')
 export class PinnedItem extends LitElement {
@@ -194,6 +195,18 @@ export class PinnedItem extends LitElement {
     }
   }
 
+  /** Right-click: share link, copy/move to another space. */
+  private async _handleMenu(e: Event): Promise<void> {
+    e.preventDefault();
+    const entry = this.entry;
+    const choice = await window.pastryAPI.showItemMenu({ kind: 'pin' });
+    if (!choice) return;
+    if (choice.cmd === 'share') await shareEntries([entry], []);
+    else if (choice.cmd === 'copy' || choice.cmd === 'move') {
+      if (await transferEntries('pin', [entry], choice.spaceId, choice.cmd === 'move') && choice.cmd === 'move') unpinItem(entry.id);
+    }
+  }
+
   private _handleEdit(): void {
     setEditTarget(this.entry);
   }
@@ -224,7 +237,7 @@ export class PinnedItem extends LitElement {
       ? `Reminder: ${new Date(this.entry.reminderAt!).toLocaleString()}`
       : '';
     return html`
-      <div class="row ${this.active ? 'active' : ''}" @click=${this._handlePaste}>
+      <div class="row ${this.active ? 'active' : ''}" @click=${this._handlePaste} @contextmenu=${(e: Event) => { void this._handleMenu(e); }}>
         <div class="info">
           <div class="name">
             ${this.entry.name}

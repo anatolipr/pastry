@@ -1,6 +1,9 @@
-import { addToHistory, clearHistory, loadPersistedStore, loadPersistedPlaceholderHistory, themeMode } from './store/clipboard-store';
-import { loadPersistedActions } from './store/actions-store';
-import { loadPersistedUrlScratchpad } from './store/url-scratchpad-store';
+import {
+  addToHistory, clearHistory, flushPersistStore, loadPersistedStore, loadPersistedPlaceholderHistory, reloadPinned, themeMode,
+} from './store/clipboard-store';
+import { flushActions, loadPersistedActions } from './store/actions-store';
+import { flushUrlScratchpad, loadPersistedUrlScratchpad } from './store/url-scratchpad-store';
+import { detectedShareUrl, importUrl, initSpacesStore } from './store/spaces-store';
 
 const isActionsPanel = new URLSearchParams(window.location.search).get('panel') === 'actions';
 
@@ -50,6 +53,9 @@ if (isActionsPanel) {
   loadPersistedActions();
   loadPersistedUrlScratchpad();
   applyTheme();
+  window.pastryAPI.onDataChanged((change) => {
+    if (change.part === 'actions') void loadPersistedActions();
+  });
 } else {
   // Hydrate signals from persisted state before the first render, then apply theme.
   loadPersistedPlaceholderHistory();
@@ -63,4 +69,23 @@ if (isActionsPanel) {
   window.pastryAPI.onClearHistoryRequest(() => {
     clearHistory();
   });
+
+  // Pins changed outside this window (sync, import, MCP, copy-to-space).
+  window.pastryAPI.onDataChanged((change) => {
+    if (change.part === 'pinned') void reloadPinned();
+  });
+  window.pastryAPI.onImportOpen(({ url }) => importUrl.set(url));
+  window.pastryAPI.onShareLinkDetected(({ url }) => detectedShareUrl.set(url));
+
+  // MCP bridge lives in this window only (one connection per app).
+  import('./mcp/mcp-bridge').then((m) => m.initMcp()).catch((err) => console.error('[pastry] MCP init failed:', err));
 }
+
+initSpacesStore();
+
+// Before a space switch reloads this window, write pending saves.
+window.pastryAPI.onSpaceFlush(() => {
+  flushPersistStore();
+  flushActions();
+  flushUrlScratchpad();
+});

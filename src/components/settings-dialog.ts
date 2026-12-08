@@ -634,6 +634,7 @@ export class SettingsDialog extends LitElement {
           <div class="shortcut-row"><span class="shortcut-key">⌘N</span><span class="shortcut-desc">Create a new pin from scratch</span></div>
           <div class="shortcut-row"><span class="shortcut-key">⌘E</span><span class="shortcut-desc">Edit the most recently added pin</span></div>
           <div class="shortcut-row"><span class="shortcut-key">Esc</span><span class="shortcut-desc">Close / hide the window</span></div>
+          <div class="shortcut-row"><span class="shortcut-key">⌘1…⌘9</span><span class="shortcut-desc">Switch to space 1–9 (in the Pastry and Actions windows)</span></div>
           <div class="shortcut-row"><span class="shortcut-key">Sequential paste</span><span class="shortcut-desc">Paste next selected item and deselect it (configurable in Settings, requires export mode)</span></div>
         </div>
         <div class="help-section">
@@ -653,6 +654,13 @@ export class SettingsDialog extends LitElement {
           <div class="feature-row"><span class="feature-name">Pin Group</span><span class="shortcut-desc">In export mode, select items then click "Pin Group" to join them with a [TAB] or [ENTER] delimiter into a new paste-group pin; the result is also copied to your clipboard for immediate use</span></div>
           <div class="feature-row"><span class="feature-name">Placeholders</span><span class="shortcut-desc">Add <code>::name::</code> tokens to any pin or history item; clicking Paste prompts you to fill in each value before pasting</span></div>
           <div class="feature-row"><span class="feature-name">Sequential paste</span><span class="shortcut-desc">Enter export mode, select items, then use your configured shortcut to paste them one-by-one — each paste auto-deselects that item; a notification appears when the selection is exhausted</span></div>
+          <div class="feature-row"><span class="feature-name">Spaces</span><span class="shortcut-desc">Keep separate history, pins and actions (e.g. Personal and Work). Switch from the titlebar; manage them under "Manage spaces &amp; sync…". The menu bar shows the active space's name</span></div>
+          <div class="feature-row"><span class="feature-name">Copy / move to space</span><span class="shortcut-desc">Right-click a pin or action to copy or move it to another space</span></div>
+          <div class="feature-row"><span class="feature-name">Sync</span><span class="shortcut-desc">Connect a space to a folderfoo account or team to sync its pins and actions. History and hidden pins never leave this Mac</span></div>
+          <div class="feature-row"><span class="feature-name">Share links</span><span class="shortcut-desc">Right-click a pin or action → Copy share link, or select pins in export mode → Share. The link shows a frozen copy</span></div>
+          <div class="feature-row"><span class="feature-name">Import shared</span><span class="shortcut-desc">Copy a shared Pastry link (or open a pastry:// link) to preview its items and import only the ones you pick. Imported terminal and form actions ask before their first run</span></div>
+          <div class="feature-row"><span class="feature-name">Auto-route</span><span class="shortcut-desc">Send clipboard copied from chosen apps (e.g. Slack) to a chosen space, whichever space is active</span></div>
+          <div class="feature-row"><span class="feature-name">MCP</span><span class="shortcut-desc">Let an LLM list history, pins and actions and add pins and actions in the active space, through js-bridge-mcp. Can be turned off per space</span></div>
           <div class="feature-row"><span class="feature-name">Paste time</span><span class="shortcut-desc">Items show when they were last pasted so you can easily tell what has already been pasted even without a selection</span></div>
         </div>
       </div>

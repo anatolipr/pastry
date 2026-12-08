@@ -34,6 +34,8 @@ const config: ForgeConfig = {
     icon: 'assets/AppIcon',
     appBundleId: 'com.anatoli.pastry',
     extraResource: [path.join(nativeStagingDir, 'node_modules')],
+    // pastry://import?url=<shared link> opens the import preview.
+    protocols: [{ name: 'Pastry', schemes: ['pastry'] }],
     extendInfo: {
       NSAppleEventsUsageDescription:
         'Pastry needs to send keystrokes to paste clipboard items into other apps.',
