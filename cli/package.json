@@ -1,0 +1,37 @@
+{
+  "name": "pastry-clipboard",
+  "version": "1.0.0",
+  "description": "Install, update and open Pastry, a macOS menu-bar clipboard manager with pins, actions, spaces and MCP tools",
+  "bin": {
+    "pastry-clipboard": "bin/pastry.mjs",
+    "pastry": "bin/pastry.mjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anatolipr/pastry.git",
+    "directory": "cli"
+  },
+  "homepage": "https://github.com/anatolipr/pastry#readme",
+  "bugs": "https://github.com/anatolipr/pastry/issues",
+  "keywords": [
+    "clipboard",
+    "clipboard-manager",
+    "macos",
+    "menubar",
+    "snippets",
+    "launcher",
+    "mcp"
+  ],
+  "author": "Anatoli Radulov",
+  "license": "MIT"
+}

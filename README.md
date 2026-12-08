@@ -13,6 +13,16 @@ A macOS clipboard manager built with Electron, Lit.js, and avosignals.
 - Global shortcut **⌘⇧V** opens the panel from anywhere
 - Persists history, pins, and settings across restarts
 
+## Installing with npx
+
+The quickest way to install or update Pastry on macOS (Node.js 18+ required):
+
+```sh
+npx pastry-clipboard
+```
+
+This downloads the latest release for your Mac's architecture, verifies its checksum, installs it to `~/Applications/pastry.app` (or updates an existing copy in `/Applications`), and opens it. Run the same command again to update. See [cli/README.md](cli/README.md) for options such as `--check`, `--offline` and `--uninstall`. The Gatekeeper and Accessibility notes below still apply on first launch.
+
 ## Installing a release build
 
 If you've been given access to this repository, you can download a pre-built app from the [Releases](../../releases) page — no Node.js or terminal needed.
