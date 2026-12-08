@@ -87,11 +87,23 @@ export type SpaceSync =
   | { mode: 'account'; accountId: string; folder: string }
   | { mode: 'team'; accountId: string; team: string };
 
+export interface SyncParts {
+  pins?: boolean;
+  actions?: boolean;
+}
+
+/** Whether a space syncs this kind of item (pins default on, actions default off). */
+export function syncsPart(space: { syncParts?: SyncParts }, part: keyof SyncParts): boolean {
+  return space.syncParts?.[part] ?? part === 'pins';
+}
+
 export interface Space {
   id: string;
   name: string;
   color: string;
   sync: SpaceSync;
+  /** What to sync when sync is on. Missing fields use defaults: pins on, actions off. */
+  syncParts?: SyncParts;
   /** Allow MCP tools while this space is active. */
   mcp: boolean;
 }

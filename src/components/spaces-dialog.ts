@@ -1,7 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { SignalWatcher } from 'avosignals';
-import type { SharedLinkInfo, Space, SpaceRoute, SpaceSync } from '../shared-types';
+import { syncsPart, type SharedLinkInfo, type Space, type SpaceRoute, type SpaceSync, type SyncParts } from '../shared-types';
 import {
   accounts, errorMessage, importUrl, isSpacesDialogOpen, loadAccounts, showToast, spacesRegistry, syncStatuses,
 } from '../store/spaces-store';
@@ -202,7 +202,17 @@ export class SpacesDialog extends LitElement {
                 ${status?.readOnly ? html`<span class="badge">read-only</span>` : ''}
                 <button ?disabled=${status?.state === 'syncing'} @click=${() => { void window.pastryAPI.syncNow(space.id); }}>Sync now</button>
               </div>
-              <div class="hint">Pins and actions sync. Clipboard history and hidden pins never leave this Mac.</div>
+              <div class="space-sync">
+                <span class="muted">Sync what</span>
+                ${(['pins', 'actions'] as Array<keyof SyncParts>).map((part) => html`
+                  <label class="chk">
+                    <input type="checkbox" .checked=${syncsPart(space, part)}
+                      @change=${(e: Event) => this._upsert(space, { syncParts: { pins: syncsPart(space, 'pins'), actions: syncsPart(space, 'actions'), [part]: (e.target as HTMLInputElement).checked } })} />
+                    ${part === 'pins' ? 'Pins' : 'Actions'}
+                  </label>
+                `)}
+              </div>
+              <div class="hint">Clipboard history and hidden pins never leave this Mac. Turning a kind off stops syncing it; copies already on folderfoo stay.</div>
             ` : ''}
           </div>
         `;

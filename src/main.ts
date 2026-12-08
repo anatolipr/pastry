@@ -399,6 +399,7 @@ ipcMain.handle('spaces:upsert', (_event, input: Partial<Space> & { name: string 
     color: input.color ?? existing?.color ?? SPACE_COLORS[reg.spaces.length % SPACE_COLORS.length],
     sync: input.sync ?? existing?.sync ?? { mode: 'local' },
     mcp: input.mcp ?? existing?.mcp ?? true,
+    syncParts: input.syncParts ?? existing?.syncParts,
   };
   if (existing && JSON.stringify(existing.sync) !== JSON.stringify(space.sync)) resetSyncState(space.id);
   const spaces = existing ? reg.spaces.map((s) => (s.id === space.id ? space : s)) : [...reg.spaces, space];

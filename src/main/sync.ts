@@ -14,7 +14,7 @@
 // usage fields (useCount, lastUsedAt, pastedAt, reminderAt, runConfirmed).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { ActionEntry, PinnedEntry, Space, SyncStatus } from '../shared-types';
+import { syncsPart, type ActionEntry, type PinnedEntry, type Space, type SyncStatus } from '../shared-types';
 import { getSpace, getRegistry, readSpaceData, writeSpaceData, spaceFile, writeJson, bumpVersion, type DataPart } from './spaces';
 import { HttpError, getAccount, listFolder, readFile, saveFile, trashFile } from './folderfoo';
 
@@ -193,7 +193,14 @@ async function syncSpace(spaceId: string): Promise<void> {
   try {
     const state = readState(spaceId);
     for (const kind of ['pin', 'action'] as Kind[]) {
-      await syncKind(spaceId, kind, where, state);
+      if (syncsPart(space, kind === 'pin' ? 'pins' : 'actions')) {
+        await syncKind(spaceId, kind, where, state);
+      } else {
+        // Not synced: leave both sides alone and forget the baseline, so
+        // turning it back on merges like a first sync instead of treating
+        // everything changed in the meantime as a deletion.
+        for (const name of Object.keys(state.items)) if (name.startsWith(`${kind}_`)) delete state.items[name];
+      }
     }
     writeState(spaceId, state);
     setStatus(spaceId, { state: 'idle', lastSyncAt: Date.now(), readOnly: state.readOnly, error: undefined });

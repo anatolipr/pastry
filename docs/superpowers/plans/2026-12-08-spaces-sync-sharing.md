@@ -182,6 +182,12 @@ Stripped before upload: `useCount`, `lastUsedAt`, `pastedAt`,
 **Decision: all pins and actions in the space; hidden pins excluded.**
 Clipboard history never syncs.
 
+Update: what syncs is configurable per space (`space.syncParts`, two
+checkboxes in the Spaces tab). Default is pins only; actions sync only
+when turned on. Turning a kind off leaves local and remote copies alone
+and drops that kind's sync baseline, so turning it back on merges like a
+first sync (union, no deletions).
+
 ### Sync algorithm
 
 - Local JSON stays the source of truth; the app works offline.
