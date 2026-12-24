@@ -1,6 +1,7 @@
 # Pastry Bridge
 
-A web page that shares clipboard text between two devices. It is independent of
+A web page that shares clipboard text between two devices, live at
+<https://pastry.scaffoldify.com>. It is independent of
 the Pastry desktop app and has its own dependencies and deploy.
 
 1. Open the page on one device.

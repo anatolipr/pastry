@@ -4,6 +4,7 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "routes": [{ "pattern": "pastry.scaffoldify.com", "custom_domain": true }],
   "build": { "command": "npm run build", "watch_dir": "src/client" },
   "assets": { "directory": "./public" },
   "durable_objects": {
