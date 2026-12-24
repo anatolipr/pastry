@@ -13,6 +13,11 @@ A macOS clipboard manager built with Electron, Lit.js, and avosignals.
 - Global shortcut **⌘⇧V** opens the panel from anywhere
 - Persists history, pins, and settings across restarts
 
+## Pastry Bridge
+
+[web/](web/README.md) holds a separate web page that shares clipboard text
+between two devices through a browser. It does not need the desktop app.
+
 ## Installing with npx
 
 The quickest way to install or update Pastry on macOS (Node.js 18+ required):

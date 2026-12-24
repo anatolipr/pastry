@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Pastry Bridge</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Pastry Bridge</h1>
+      <p id="status" role="status" data-state="wait">Connecting…</p>
+      <button id="reconnect" hidden>Reconnect</button>
+
+      <section id="pair">
+        <div id="qr" role="img" aria-label="QR code with the link to this page"></div>
+        <p>Scan with your other device, or open the same link there.</p>
+        <button id="copy-link">Copy link</button>
+        <p class="note">Anyone with this link can join and read what you send.</p>
+      </section>
+
+      <section id="received" hidden>
+        <label for="received-text">From your other device</label>
+        <textarea id="received-text" rows="5" readonly></textarea>
+        <button id="copy" class="primary">Copy</button>
+        <p id="copy-result" class="note" role="status"></p>
+      </section>
+
+      <section>
+        <button id="paste" class="primary" disabled>Paste &amp; send</button>
+        <label for="draft">Or type or paste here</label>
+        <textarea id="draft" rows="3"></textarea>
+        <button id="send" disabled>Send</button>
+        <p id="send-result" class="note" role="status"></p>
+      </section>
+
+      <footer>
+        <label><input id="auto-copy" type="checkbox" /> Copy received text automatically</label>
+        <button id="new-link">New link</button>
+      </footer>
+      <noscript>This page needs JavaScript.</noscript>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "pastry-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Web page that bridges the clipboard between two devices",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/client/app.ts --bundle --minify --format=esm --target=es2022 --outfile=public/app.js",
+    "dev": "wrangler dev",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "test": "node --test test/*.test.ts",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^2.0.4",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
+  }
+}
